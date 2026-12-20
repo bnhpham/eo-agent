@@ -77,7 +77,7 @@ def _main_threshold(method: IndexMethod, thresholds: Thresholds) -> float:
     return next(iter(threshold_values(method.key, thresholds).values()))
 
 
-# The scene's layer of a method: the automatic one if it exists, otherwise computed now from the saved scene bands and written next to the scene.
+# The scene's layer (index mask) of a method: the automatic one if it exists, otherwise computed now from the saved scene bands and written next to the scene.
 def ensure_layer(scene: SceneMeta, method_key: str, thresholds: Thresholds) -> FeatureMaskInfo:
 
     # Reuse the layer that was created together with the scene, if its file is still on disk

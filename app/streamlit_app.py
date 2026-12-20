@@ -77,12 +77,12 @@ def sidebar(runtime: AgentRuntime | None, startup_error: str | None) -> None:
 
     # Current service status
     st.sidebar.header("Status")
-    st.sidebar.write(("✅" if settings.openai_api_key else "❌") + " OpenAI API key")
+    st.sidebar.write(("✅" if settings.anthropic_api_key else "❌") + " Anthropic API key")
     st.sidebar.write(("✅" if settings.has_cdse_credentials else "⚠️") + " CDSE credentials" + ("" if settings.has_cdse_credentials else " (Earth Search fallback)"))
     if runtime is not None:
         for name, connected in runtime.server_status.items():
             st.sidebar.write(("✅" if connected else "❌") + f" MCP: {name}")
-        st.sidebar.caption(f"Model: {runtime.model_name or 'SDK default'}")
+        st.sidebar.caption(f"Model: {runtime.model_name}")
         for warning in runtime.startup_warnings:
             st.sidebar.warning(warning)
     if startup_error:

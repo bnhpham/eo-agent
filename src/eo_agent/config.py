@@ -13,10 +13,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
 
-    openai_api_key: SecretStr | None = None
-    openai_model: str | None = None
+    # Model config
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
+    anthropic_api_key: SecretStr | None = None
+    anthropic_model: str = "claude-haiku-5-5"
+    anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = None   # How hard Claude thinks. None uses the model's default
+    anthropic_max_tokens: int | None = Field(default=None, gt=0)                        # None lets PydanticAI use the model's maximum
 
     cdse_client_id: str | None = None
     cdse_client_secret: SecretStr | None = None

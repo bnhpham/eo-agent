@@ -59,12 +59,14 @@ class TargetGrid:
         crs = CRS.from_epsg(epsg)
         to_utm = Transformer.from_crs(CRS.from_epsg(4326), crs, always_xy=True)
         xs, ys = to_utm.transform([bbox.west, bbox.east, bbox.east, bbox.west], [bbox.south, bbox.south, bbox.north, bbox.north])
+        
         left = math.floor(min(xs) / resolution_m) * resolution_m
         right = math.ceil(max(xs) / resolution_m) * resolution_m
         bottom = math.floor(min(ys) / resolution_m) * resolution_m
         top = math.ceil(max(ys) / resolution_m) * resolution_m
         width = int(round((right - left) / resolution_m))
         height = int(round((top - bottom) / resolution_m))
+        
         return cls(crs=crs, transform=Affine(resolution_m, 0, left, 0, -resolution_m, top), width=width, height=height)
 
     @property
@@ -140,14 +142,22 @@ class ImageryProvider(Protocol):
 def group_by_day(candidates: list[SceneCandidate]) -> list[SceneCandidate]:
     """Merge granules acquired on the same UTC day into one candidate (the AOI may span several tiles)."""
     by_day: dict[date, SceneCandidate] = {}
+    
     for candidate in sorted(candidates, key=lambda item: item.acquired_at):
         existing = by_day.get(candidate.acquired_date)
         if existing is None:
-            by_day[candidate.acquired_date] = SceneCandidate(provider=candidate.provider, product=candidate.product, acquired_at=candidate.acquired_at,
-                                                             scene_ids=list(candidate.scene_ids), cloud_cover_pct=candidate.cloud_cover_pct, payload=list(candidate.payload))
+            by_day[candidate.acquired_date] = SceneCandidate(provider=candidate.provider,
+                                                             product=candidate.product,
+                                                             acquired_at=candidate.acquired_at,
+                                                             scene_ids=list(candidate.scene_ids),
+                                                             cloud_cover_pct=candidate.cloud_cover_pct,
+                                                             payload=list(candidate.payload))
             continue
+        
         existing.scene_ids.extend(candidate.scene_ids)
         existing.payload.extend(candidate.payload)
+        
         if candidate.cloud_cover_pct is not None:
             existing.cloud_cover_pct = candidate.cloud_cover_pct if existing.cloud_cover_pct is None else min(existing.cloud_cover_pct, candidate.cloud_cover_pct)
+    
     return list(by_day.values())

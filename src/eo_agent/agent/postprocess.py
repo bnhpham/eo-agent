@@ -23,11 +23,17 @@ EVENT_TYPE_NAMES = {"EQ": "earthquake", "TC": "tropical cyclone", "FL": "flood",
 GDACS_SOURCE = "GDACS - Global Disaster Alert and Coordination System (gdacs.org), joint UN / European Commission service"
 CDSE_SOURCE = "Copernicus Data Space Ecosystem Sentinel Hub Process API via ESA EVE CDSE MCP server"
 MAX_TEXT_FIELD = 300
+SELECT_TOOL = "select_before_after_imagery"
+PAST_EVENTS_TOOL = "search_past_disasters"
 
 
 def wrap_untrusted(source: str, data: Any) -> str:
     return json.dumps({"source": source, "retrieved_at": utc_now().isoformat(), "note": UNTRUSTED_NOTE, "untrusted_tool_data": data}, ensure_ascii=False, default=str)
 
+
+# ==============================================================================
+# GDACS
+# ==============================================================================
 
 def _clip(value: Any) -> Any:
     if isinstance(value, str) and len(value) > MAX_TEXT_FIELD:
@@ -45,6 +51,7 @@ def _to_iso(value: Any) -> str | None:
 
 
 def compact_gdacs_event(feature: dict) -> dict:
+
     properties = feature.get("properties") or {}
     geometry = feature.get("geometry") or {}
     coordinates = geometry.get("coordinates") if geometry.get("type") == "Point" else None
@@ -62,11 +69,25 @@ def compact_gdacs_event(feature: dict) -> dict:
     urls = properties.get("url") or {}
     event_type = properties.get("eventtype")
 
-    return {"eventtype": event_type, "eventtype_name": EVENT_TYPE_NAMES.get(event_type, event_type), "eventid": properties.get("eventid"), "episodeid": properties.get("episodeid"),
-            "name": _clip(properties.get("eventname") or properties.get("name")), "countries": [_clip(name) for name in countries], "iso3": iso3_codes, "continents": continents,
-            "alertlevel": properties.get("alertlevel"), "fromdate": _to_iso(properties.get("fromdate")), "todate": _to_iso(properties.get("todate")),
-            "iscurrent": str(properties.get("iscurrent", "")).lower() == "true", "lat": lat, "lon": lon, "bbox": feature.get("bbox"),
-            "severity": _clip(severity.get("severitytext")), "description": _clip(properties.get("description")), "report_url": urls.get("report"), "source_agency": _clip(properties.get("source"))}
+    return {"eventtype": event_type,
+            "eventtype_name": EVENT_TYPE_NAMES.get(event_type, event_type),
+            "eventid": properties.get("eventid"),
+            "episodeid": properties.get("episodeid"),
+            "name": _clip(properties.get("eventname") or properties.get("name")),
+            "countries": [_clip(name) for name in countries],
+            "iso3": iso3_codes,
+            "continents": continents,
+            "alertlevel": properties.get("alertlevel"),
+            "fromdate": _to_iso(properties.get("fromdate")),
+            "todate": _to_iso(properties.get("todate")),
+            "iscurrent": str(properties.get("iscurrent", "")).lower() == "true",
+            "lat": lat,
+            "lon": lon,
+            "bbox": feature.get("bbox"),
+            "severity": _clip(severity.get("severitytext")),
+            "description": _clip(properties.get("description")),
+            "report_url": urls.get("report"),
+            "source_agency": _clip(properties.get("source"))}
 
 
 # Compact the upstream search_gdacs_events JSON string. Never invents events: unparseable input becomes an error record.
@@ -107,12 +128,16 @@ def explain_gdacs_error(message: str) -> str:
 
 
 def gdacs_call_failed(data: Any, is_error: bool) -> bool:
-    #True for failures worth a retry (API errors and timeouts). An empty result set is a valid answer, not a failure
+    # True for failures worth a retry (API errors and timeouts). An empty result set is a valid answer, not a failure
     if is_error:
         return True
     
     return isinstance(data, dict) and str(data.get("error", "")).startswith(("Disaster search failed", "GDACS returned a non-JSON response"))
 
+
+# ==============================================================================
+# CDSE
+# ==============================================================================
 
 # The upstream CDSE tools fail without preset, custom_bands or evalscript (their preset default is None).
 def ensure_cdse_preset(arguments: dict | None) -> dict:
@@ -148,11 +173,7 @@ def cdse_reference(tool_name: str, arguments: dict, image_path: Path | None, ups
             "preset": arguments.get("preset"),
             "width_px": meta.get("width_px"),
             "height_px": meta.get("height_px"),
-            "caveat": "8-bit display render, mosaicked over the date range by Sentinel Hub. Not analysis-grade and individual pixel acquisition dates are unknown."}
-
-
-SELECT_TOOL = "select_before_after_imagery"
-PAST_EVENTS_TOOL = "search_past_disasters"
+            "caveat": "8-bit JPEG without raw band data, mosaicked over the date range by Sentinel Hub. Not analysis-grade and individual pixel acquisition dates are unknown."}
 
 
 # Number of before/after pairs already returned by successful select calls in the records of this answer
@@ -173,9 +194,11 @@ def budget_exceeded_response(cap: int) -> dict:
 
 
 def clamp_pairs_argument(arguments: dict | None, remaining: int) -> dict:
+    
     arguments = dict(arguments or {})
     requested = arguments.get("max_pairs") or 1
     arguments["max_pairs"] = max(1, min(int(requested), remaining))
+    
     return arguments
 
 
@@ -249,11 +272,12 @@ class ShownPair:
     post_date: str | None
 
 
+# Convert full image pairs into small "already shown" markers, consisting of disaster_type, bbox and the acquisition date of the post-event image like "2024-09-12"
 def shown_from_pairs(pairs: list[ImageryPair]) -> list[ShownPair]:
     return [ShownPair(pair.disaster_type, pair.bbox, pair.post.acquired_at.date().isoformat() if pair.post else None) for pair in pairs]
 
 
-# Pairs returned by successful select calls in the records of the current answer
+# Convert raw tool-call records of the current answer into small "already shown" markers 
 def shown_from_records(records: list) -> list[ShownPair]:
     shown = []
 
@@ -268,7 +292,7 @@ def shown_from_records(records: list) -> list[ShownPair]:
     return shown
 
 
-# AOI of a select call as the analysis server will resolve it (bbox, or lat/lon with radius, default 5 km).
+# AOI of a select call as the analysis server will resolve it (bbox, or lat/lon with radius(default radius is 5 km)).
 def requested_bbox(arguments: dict | None) -> BBox | None:
 
     arguments = arguments or {}
@@ -280,6 +304,7 @@ def requested_bbox(arguments: dict | None) -> BBox | None:
         
         if arguments.get("lat") is not None and arguments.get("lon") is not None:
             return BBox.from_center(arguments["lat"], arguments["lon"], arguments.get("radius_km") or 5.0)
+        
     except (ValueError, TypeError):
         pass
     

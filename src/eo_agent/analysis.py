@@ -33,6 +33,15 @@ BURN_LEGEND = {NOT_ASSESSABLE: "not assessable (cloud or no data in post-event s
 FLOOD_COLORS = {NOT_ASSESSABLE: (128, 128, 128, 90), AFFECTED: (0, 112, 255, 190), PRE_EXISTING: (0, 0, 139, 130), PRE_UNKNOWN: (135, 206, 250, 160)}
 BURN_COLORS = {NOT_ASSESSABLE: (128, 128, 128, 90), AFFECTED: (255, 69, 0, 200), PRE_EXISTING: (139, 0, 0, 130), PRE_UNKNOWN: (255, 165, 0, 160)}
 
+# Source text of each index method, shown in the provenance of its result
+METHOD_SOURCES = {
+    "ndvi_vegetation_loss": "NDVI vegetation mask (Sentinel-2 B08 near infrared and B04 red), method of the forest loss notebook by B. Pham, github.com/bnhpham/forest-loss-analysis",
+    "nbr_burned_area": "Normalized Burn Ratio and dNBR burn severity classes (Key and Benson 2006, USGS), Sentinel-2 bands B8A and B12 as recommended by UN-SPIDER",
+    "awei_water_loss": "Automated Water Extraction Index (Feyisa et al. 2014, Remote Sensing of Environment 140), Sentinel-2 bands B02, B03, B08, B11, B12",
+    "ndsi_snow_cover_change": "Normalized Difference Snow Index (Sentinel-2 B03 and B11), thresholds after Dietz et al. 2012 and Hagolle et al. 2017 (MAJA)",
+    "bsi_bare_soil_change": "Bare Soil Index (Sentinel-2 B02, B04, B08, B11), formula as in the Sentinel Hub custom scripts",
+}
+
 ML4FLOODS_SOURCE = "ML4Floods WF2_unetv2_bgriswirs (SpaceML / ISP Universitat de València, CC BY-NC 4.0), huggingface.co/isp-uv-es/ml4floods"
 PRITHVI_SOURCE = "Prithvi-EO-2.0-300M-BurnScars (IBM / NASA, Apache-2.0), huggingface.co/ibm-nasa-geospatial/Prithvi-EO-2.0-300M-BurnScars"
 
@@ -111,6 +120,7 @@ def _finish(pair: ImageryPair, mask: np.ndarray, transform, crs, legend: dict[in
     return result
 
 
+# ml4floods (not used)
 def run_flood_segmentation(pair: ImageryPair, registry: ModelRegistry, water_threshold: float = 0.5, cloud_threshold: float = 0.5) -> SegmentationResult:
     from eo_agent.models.ml4floods import BANDS, CLASS_CLOUD, CLASS_INVALID, CLASS_WATER, MODEL_ID, classify
 
@@ -144,6 +154,7 @@ def run_flood_segmentation(pair: ImageryPair, registry: ModelRegistry, water_thr
                    {"water_probability": water_threshold, "cloud_probability": cloud_threshold}, [], ML4FLOODS_SOURCE, notes, "ml4floods_flood_extent")
 
 
+# prithvi (not used)
 def run_burn_scar_segmentation(pair: ImageryPair, registry: ModelRegistry) -> SegmentationResult:
     from eo_agent.models.prithvi import BANDS, CLASS_BURNED, MODEL_ID
 
@@ -176,16 +187,6 @@ def run_burn_scar_segmentation(pair: ImageryPair, registry: ModelRegistry) -> Se
     return _finish(pair, mask, transform, crs, BURN_LEGEND, BURN_COLORS, MODEL_ID, registry.paths.revision(PRITHVI_REPO), str(model.device), {}, [], PRITHVI_SOURCE, notes, "prithvi_burn_scar")
 
 
-# Source text of each index method, shown in the provenance of its result
-METHOD_SOURCES = {
-    "ndvi_vegetation_loss": "NDVI vegetation mask (Sentinel-2 B08 near infrared and B04 red), method of the forest loss notebook by B. Pham, github.com/bnhpham/forest-loss-analysis",
-    "nbr_burned_area": "Normalized Burn Ratio and dNBR burn severity classes (Key and Benson 2006, USGS), Sentinel-2 bands B8A and B12 as recommended by UN-SPIDER",
-    "awei_water_loss": "Automated Water Extraction Index (Feyisa et al. 2014, Remote Sensing of Environment 140), Sentinel-2 bands B02, B03, B08, B11, B12",
-    "ndsi_snow_cover_change": "Normalized Difference Snow Index (Sentinel-2 B03 and B11), thresholds after Dietz et al. 2012 and Hagolle et al. 2017 (MAJA)",
-    "bsi_bare_soil_change": "Bare Soil Index (Sentinel-2 B02, B04, B08, B11), formula as in the Sentinel Hub custom scripts",
-}
-
-
 # Feature area before and after on the pixels that are assessable on both dates, so that clouds do not bias the difference
 def _binary_metrics(method, pre: np.ndarray, post: np.ndarray, transform, pyproj_crs) -> dict[str, float]:
 
@@ -196,7 +197,9 @@ def _binary_metrics(method, pre: np.ndarray, post: np.ndarray, transform, pyproj
     slug = method.feature_slug
     
     # Net loss compares the total feature size before and after
-    return {f"{slug}_before_km2": round(before.area_km2, 4), f"{slug}_after_km2": round(after.area_km2, 4), "assessable_on_both_dates_km2": round(before.analysed_km2, 4),
+    return {f"{slug}_before_km2": round(before.area_km2, 4),
+            f"{slug}_after_km2": round(after.area_km2, 4),
+            "assessable_on_both_dates_km2": round(before.analysed_km2, 4),
             f"net_{slug}_loss_pct": round(net_loss_pct(before.pixel_count, after.pixel_count), 4)}
 
 
@@ -229,7 +232,7 @@ def run_index_analysis(pair: ImageryPair, method_key: str, thresholds: Threshold
     if pair.pre is None:
         raise ValueError("the pair has no usable pre-event scene, so the change cannot be determined")
 
-    # The index layer of each date is reused if it exists, otherwise it is computed from the saved scene
+    # The index layer/mask of each date is reused if it exists. Otherwise it is computed from the saved scene (ensure_layer() computes NDVI & thresholds it into a 1/0/255)
     pre_layer, post_layer = ensure_layer(pair.pre, method_key, thresholds), ensure_layer(pair.post, method_key, thresholds)
     
     # Band 0 of a layer file holds the mask (binary methods) or the index values (NBR)
@@ -238,10 +241,13 @@ def run_index_analysis(pair: ImageryPair, method_key: str, thresholds: Threshold
     pre, post = pre_stack[0], post_stack[0]
     pyproj_crs = CRS.from_user_input(crs)
     
-    # Binary methods compare the two masks pixel by pixel, NBR is classified into burn severity from dNBR
+    # Compute change mask of binary methods (NDVI, AWEI, NDSI, BSI) by comparing the two masks pixel by pixel.
     if method.kind == "binary":
+        # change mask
         classes = binary_change_classes(pre, post)
+        # metrics of change mask (before_km2, after_km2, net loss in %)
         metrics = _binary_metrics(method, pre, post, transform, pyproj_crs)
+    # NBR is classified into burn severity from dNBR
     else:
         classes = severity_classes(pre, post, thresholds.nbr_burned_dnbr)
         metrics = _severity_metrics(pre, post, thresholds.nbr_burned_dnbr, transform, pyproj_crs)
@@ -253,10 +259,16 @@ def run_index_analysis(pair: ImageryPair, method_key: str, thresholds: Threshold
         notes.append(f"The net figure compares totals like the notebook. A {method.feature} gain elsewhere cancels losses in it, the pixel-wise change classes do not.")
     
     # Extra fields of the result for the UI and for calculate_area. No ML model is used, so there is no model revision or device
-    extra = {"measure": method.measure, "affected_classes": list(method.affected_classes), "disclaimer": method.disclaimer, "pre_layer": pre_layer, "post_layer": post_layer}
+    extra = {"measure": method.measure,
+             "affected_classes": list(method.affected_classes),
+             "disclaimer": method.disclaimer,
+             "pre_layer": pre_layer,
+             "post_layer": post_layer}
     
-    return _finish(pair, classes, transform, crs, method.legend, method.change_colors, f"{method.index_name} {method.feature} analysis ({rule})", None, "none (no ML model)",
-                   threshold_values(method_key, thresholds), [], METHOD_SOURCES[method_key], notes, method_key, metrics, extra)
+    return _finish(pair, classes, transform, crs, method.legend, method.change_colors,
+                   f"{method.index_name} {method.feature} analysis ({rule})", None, "none (no ML model)",
+                   threshold_values(method_key, thresholds), [], METHOD_SOURCES[method_key], notes, method_key, 
+                   metrics, extra)
 
 
 # Shortcut for the NDVI method
@@ -278,7 +290,7 @@ def _segmentation_for_mask(mask_path: Path) -> SegmentationResult | None:
     return None
 
 
-# Deterministic geodesic area of the affected classes of a change mask.
+# Deterministic geodesic area of the affected classes of a change mask (km^2 figures).
 # Without classes, the defaults of the method that made the mask are used.
 def calculate_area(mask_path: Path, affected_classes: list[int] | None = None) -> AreaResult:
 
@@ -309,8 +321,19 @@ def calculate_area(mask_path: Path, affected_classes: list[int] | None = None) -
     
     # Measure, method key and disclaimer are only taken over if the mask comes from one of the index methods
     fields = {"measure": segmentation.measure, "method_key": segmentation.method_key, "disclaimer": segmentation.disclaimer} if segmentation and segmentation.measure else {}
-    return AreaResult(mask_path=str(mask_path), affected_classes=affected_classes, area_km2=round(stats.area_km2, 4), area_km2_low=round(stats.area_km2_low, 4),
-                      area_km2_high=round(stats.area_km2_high, 4), pixel_count=stats.pixel_count, analysed_km2=round(stats.analysed_km2, 4), obscured_km2=round(stats.obscured_km2, 4),
-                      crs=CRS.from_user_input(crs).to_string(), pixel_size_m=stats.pixel_size_m, method=stats.method, geojson_path=str(geojson_path) if geojson_path else None,
-                      class_areas_km2={legend[value]: round(area, 4) for value, area in per_class.items()}, **fields,
-                      provenance=Provenance(sources=["eo-agent deterministic geodesic area calculation (pyproj, WGS84 ellipsoid)"], uncertainty_notes=notes))
+    return AreaResult(mask_path=str(mask_path),
+                      affected_classes=affected_classes,
+                      area_km2=round(stats.area_km2, 4),
+                      area_km2_low=round(stats.area_km2_low, 4),
+                      area_km2_high=round(stats.area_km2_high, 4),
+                      pixel_count=stats.pixel_count,
+                      analysed_km2=round(stats.analysed_km2, 4),
+                      obscured_km2=round(stats.obscured_km2, 4),
+                      crs=CRS.from_user_input(crs).to_string(),
+                      pixel_size_m=stats.pixel_size_m,
+                      method=stats.method,
+                      geojson_path=str(geojson_path) if geojson_path else None,
+                      class_areas_km2={legend[value]: round(area, 4) for value, area in per_class.items()},
+                      **fields,
+                      provenance=Provenance(sources=["eo-agent deterministic geodesic area calculation (pyproj, WGS84 ellipsoid)"],
+                                            uncertainty_notes=notes))

@@ -20,7 +20,7 @@ class GuardrailReport:
         return not self.ungrounded_values
 
 
-# Returns an error message for unusable input, otherwise None
+# Input guardrail: Returns an error message for unusable input, otherwise None
 def validate_user_input(text: str) -> str | None:
     if not text or not text.strip():
         return "Please enter a question."
@@ -49,7 +49,10 @@ def extract_km2_values(text: str) -> list[float]:
     return values
 
 
+# Output guardrail against hallucination / changed numbers:
 # Every km^2 number in the answer must correspond to a value returned by calculate_affected_area (or the AOI size from it)
+# TODO: Include numbers not only in km^2, but also in other units
+# TODO: Allow legitimate derived numbers such as sums or percentages
 def check_area_grounding(answer: str, tool_area_values: list[float]) -> GuardrailReport:
     ungrounded = [value for value in extract_km2_values(answer) if not any(_matches(value, reference) for reference in tool_area_values)]
     return GuardrailReport(ungrounded_values=ungrounded)

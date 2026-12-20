@@ -283,14 +283,17 @@ class UnsupportedDisasterTypeError(ValueError):
 
 # Resolve a path given by the LLM and refuse anything outside the data directory
 def resolve_data_path(path: str | Path, data_dir: Path) -> Path:
+    
     candidate = Path(path)
     if not candidate.is_absolute():
         candidate = data_dir / candidate
+    
     resolved = candidate.resolve()
     if not resolved.is_relative_to(data_dir.resolve()):
         raise ValueError(f"path '{path}' is outside the data directory")
     if not resolved.exists():
         raise FileNotFoundError(f"file '{path}' does not exist")
+    
     return resolved
 
 

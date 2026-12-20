@@ -38,19 +38,24 @@ class TurnArtifacts:
     tool_calls: list[str] = field(default_factory=list)
     coverage_notes: list[str] = field(default_factory=list)
 
-    # Every km^2 figure the tools returned in this answer. The guardrail accepts only these numbers in the model's answer
+    # Every km^2 figure the tools returned in this answer. The check_area_grounding() guardrail accepts only these numbers in the model's answer
     @property
     def area_values(self) -> list[float]:
+        
         values = []
         for area in self.areas:
             values.extend([area.area_km2, area.area_km2_low, area.area_km2_high, area.analysed_km2, area.obscured_km2, area.analysed_km2 + area.obscured_km2])
             values.extend(area.class_areas_km2.values())
+        
         layers = [layer for segmentation in self.segmentations for layer in (segmentation.pre_layer, segmentation.post_layer) if layer is not None]
         layers.extend(layer for pair in self.pairs for scene in (pair.pre, pair.post) if scene is not None for layer in scene.layers.values())
+        
         for layer in layers:
             values.extend([layer.feature_km2, layer.assessable_km2, layer.not_assessable_km2 or 0.0, layer.assessable_km2 - layer.feature_km2, layer.assessable_km2 + (layer.not_assessable_km2 or 0.0)])
+        
         for segmentation in self.segmentations:
             values.extend(value for key, value in segmentation.metrics.items() if key.endswith("_km2"))
+
         return values
 
 
@@ -84,6 +89,7 @@ def _parse_json(data: Any) -> Any:
 
 
 def _add(response: ImageryResponse | SegmentationResponse | AreaResponse, target: list, artifacts: TurnArtifacts, tool: str) -> None:
+    
     if isinstance(response, ImageryResponse) and response.ok:
         target.extend(response.pairs)
     elif not isinstance(response, ImageryResponse) and response.ok and response.result is not None:

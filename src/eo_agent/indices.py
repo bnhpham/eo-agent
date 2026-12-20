@@ -115,7 +115,10 @@ def feature_mask(method: "IndexMethod", index: np.ndarray, r: dict[str, np.ndarr
     return mask
 
 
-# Change classes of two feature masks, pixels that are not assessable on both dates are class 0.
+# Compute change mask of two index masks (before/after). Pixels that are not assessable on both dates are class 0.
+# vegetation_change_classes() implies that it only works for NDVI, but it also works for AWEI, NDSI and BSI
+# TODO: Rename this
+# TODO: Refactor the whole vegetation.py file
 def binary_change_classes(pre_mask: np.ndarray, post_mask: np.ndarray) -> np.ndarray:
     return vegetation_change_classes(pre_mask, post_mask)
 

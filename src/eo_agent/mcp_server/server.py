@@ -145,12 +145,23 @@ def build_server(settings: Settings | None = None, providers_factory: Callable[[
         try:
             if bbox and len(bbox) != 4:
                 raise ValueError("bbox must have exactly 4 numbers [west, south, east, north]")
+            
             box = BBox(west=bbox[0], south=bbox[1], east=bbox[2], north=bbox[3]) if bbox else None
-            request = ImageryRequest(disaster_type=disaster_type, event_start=event_start, event_end=event_end,
-                                     bbox=box, lat=lat, lon=lon, radius_km=radius_km, pre_days=pre_days, post_days=post_days,
-                                     max_cloud_pct=max_cloud_pct, max_pairs=min(max_pairs, settings.max_pairs_per_answer),
-                                     event_name=event_name, exclude_post_dates=exclude_post_dates or [],
-                                     baseline_date=baseline_date, baseline_window_days=baseline_window_days)
+            request = ImageryRequest(disaster_type=disaster_type,
+                                     event_start=event_start,
+                                     event_end=event_end,
+                                     bbox=box,
+                                     lat=lat,
+                                     lon=lon,
+                                     radius_km=radius_km,
+                                     pre_days=pre_days,
+                                     post_days=post_days,
+                                     max_cloud_pct=max_cloud_pct,
+                                     max_pairs=min(max_pairs, settings.max_pairs_per_answer),
+                                     event_name=event_name,
+                                     exclude_post_dates=exclude_post_dates or [],
+                                     baseline_date=baseline_date,
+                                     baseline_window_days=baseline_window_days)
         except ValidationError as exc:
             return ImageryResponse(ok=False, error=_error("invalid_input", _validation_message(exc)))
         except (ValueError, IndexError) as exc:
